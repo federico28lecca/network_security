@@ -1,0 +1,4 @@
+DataDirectory /Users/fede/PycharmProjects/network_security/lab_1/5_task/tor_data
+HiddenServiceDir /Users/fede/PycharmProjects/network_security/lab_1/5_task/onion_service
+HiddenServicePort 80 127.0.0.1:8091
+SocksPort 0
