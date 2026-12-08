@@ -1,132 +1,96 @@
+
 import json
 
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
 
-HOST = "0.0.0.0"
-PORT = 8080
+HOST: str = "0.0.0.0"
+PORT: int = 8080
 
-notes = {}
-next_id = 1
+notes: dict[int, str] = {}
+next_id: int = 1
 
 
 class RequestHandler(BaseHTTPRequestHandler):
 
-    def do_GET(self):
+    def send_json(self, status: int, data: dict[str, str | int]) -> None:
+        """Send an HTTP response containing JSON data."""
+        body = json.dumps(data).encode("utf-8")
+
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        """Handle root, echo and note retrieval requests."""
         parsed_url = urlparse(self.path)
         path = parsed_url.path
 
-        # GET /
         if path == "/":
             self.send_response(200)
             self.end_headers()
             return
 
-        # GET /echo?msg=<text>
         if path == "/echo":
-            query_params = parse_qs(
-                parsed_url.query,
-                keep_blank_values=True
-            )
+            params = parse_qs(parsed_url.query, keep_blank_values=True)
+            message = params.get("msg", [""])[0]
 
-            if "msg" not in query_params:
-                self.send_response(400)
-                self.end_headers()
-                return
-
-            message = query_params["msg"][0]
-
-            response = {
-                "msg": message
-            }
-
-            body = json.dumps(response).encode("utf-8")
-
-            self.send_response(200)
-            self.send_header(
-                "Content-Type",
-                "application/json"
-            )
-            self.end_headers()
-
-            self.wfile.write(body)
+            self.send_json(200, {"msg": message})
             return
 
-        # GET /notes/<id>
         if path.startswith("/notes/"):
-            note_id_string = path[len("/notes/"):]
+            note_id_str = path[len("/notes/"):]
 
-            if not note_id_string.isdigit():
+            if not note_id_str.isdigit():
                 self.send_response(404)
                 self.end_headers()
                 return
 
-            note_id = int(note_id_string)
+            note_id = int(note_id_str)
 
             if note_id not in notes:
                 self.send_response(404)
                 self.end_headers()
                 return
 
-            response = {
-                "id": note_id,
-                "text": notes[note_id]
-            }
-
-            body = json.dumps(response).encode("utf-8")
-
-            self.send_response(200)
-            self.send_header(
-                "Content-Type",
-                "application/json"
-            )
-            self.end_headers()
-
-            self.wfile.write(body)
+            self.send_json(200, {"id": note_id, "text": notes[note_id]})
             return
 
-        self.send_response(404)
+        if path == "/notes":
+            self.send_response(405)
+        else:
+            self.send_response(404)
+
         self.end_headers()
 
-    def do_POST(self):
+    def do_POST(self) -> None:
+        """Create a note from a JSON request body."""
         global next_id
 
-        parsed_url = urlparse(self.path)
-        path = parsed_url.path
-
-        # POST è supportato solo su /notes
-        if path != "/notes":
+        if urlparse(self.path).path != "/notes":
             self.send_response(404)
             self.end_headers()
             return
 
-        content_type = self.headers.get_content_type()
-
-        if content_type != "application/json":
+        if self.headers.get_content_type() != "application/json":
             self.send_response(415)
             self.end_headers()
             return
 
-        content_length = int(
-            self.headers.get("Content-Length", 0)
-        )
-
-        body = self.rfile.read(content_length)
+        length = int(self.headers.get("Content-Length", 0))
+        body = self.rfile.read(length)
 
         try:
             data = json.loads(body)
-
         except (json.JSONDecodeError, UnicodeDecodeError):
             self.send_response(400)
             self.end_headers()
             return
 
-        if (
-            not isinstance(data, dict)
-            or "text" not in data
-            or not isinstance(data["text"], str)
-        ):
+        if not isinstance(data, dict) or not isinstance(data.get("text"), str):
             self.send_response(400)
             self.end_headers()
             return
@@ -136,84 +100,58 @@ class RequestHandler(BaseHTTPRequestHandler):
 
         notes[note_id] = data["text"]
 
-        response = {
-            "id": note_id
-        }
+        self.send_json(201, {"id": note_id})
 
-        response_body = json.dumps(response).encode("utf-8")
-
-        self.send_response(201)
-        self.send_header(
-            "Content-Type",
-            "application/json"
-        )
-        self.end_headers()
-
-        self.wfile.write(response_body)
-
-    def do_DELETE(self):
-        parsed_url = urlparse(self.path)
-        path = parsed_url.path
-
-        if not path.startswith("/notes/"):
-            self.send_response(404)
-            self.end_headers()
-            return
-
-        note_id_string = path[len("/notes/"):]
-
-        if not note_id_string.isdigit():
-            self.send_response(404)
-            self.end_headers()
-            return
-
-        note_id = int(note_id_string)
-
-        if note_id not in notes:
-            self.send_response(404)
-            self.end_headers()
-            return
-
-        del notes[note_id]
-
-        self.send_response(204)
-        self.end_headers()
-
-    def do_PUT(self):
-        parsed_url = urlparse(self.path)
-        path = parsed_url.path
+    def do_DELETE(self) -> None:
+        """Delete a note identified by its numeric ID."""
+        path = urlparse(self.path).path
 
         if path == "/notes":
             self.send_response(405)
             self.end_headers()
             return
 
-        if path.startswith("/notes/"):
-            note_id_string = path[len("/notes/"):]
-
-            if not note_id_string.isdigit():
-                self.send_response(404)
-                self.end_headers()
-                return
-
-            self.send_response(405)
+        if not path.startswith("/notes/"):
+            self.send_response(404)
             self.end_headers()
             return
 
-        self.send_response(404)
+        note_id_str = path[len("/notes/"):]
+
+        if not note_id_str.isdigit() or int(note_id_str) not in notes:
+            self.send_response(404)
+            self.end_headers()
+            return
+
+        del notes[int(note_id_str)]
+
+        self.send_response(204)
         self.end_headers()
 
-    def do_PATCH(self):
+    def do_PUT(self) -> None:
+        """Reject unsupported PUT requests on notes."""
+        path = urlparse(self.path).path
+
+        if path == "/notes" or (
+            path.startswith("/notes/") and path[len("/notes/"):].isdigit()
+        ):
+            self.send_response(405)
+        else:
+            self.send_response(404)
+
+        self.end_headers()
+
+    def do_PATCH(self) -> None:
+        """Reject unsupported PATCH requests on notes."""
         self.do_PUT()
 
 
-server = HTTPServer(
-    (HOST, PORT),
-    RequestHandler
-)
+def main() -> None:
+    """Start the HTTP server on port 8080."""
+    with HTTPServer((HOST, PORT), RequestHandler) as server:
+        print(f"HTTP server listening on port {PORT}...")
+        server.serve_forever()
 
-print(
-    f"HTTP server in ascolto sulla porta {PORT}..."
-)
 
-server.serve_forever()
+if __name__ == "__main__":
+    main()
