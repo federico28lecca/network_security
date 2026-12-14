@@ -5,7 +5,7 @@ This is just the raw sequence of commands I ran to go from the pcap to the flag.
 ## 1. Pull the handshakes out of the capture
 
 ```bash
-hcxpcapngtool -o handshakes.22000 capture-5__3_.pcap
+hcxpcapngtool -o handshakes.22000 capture-5.pcap
 ```
 
 This reads the raw 802.11 capture and spits out every EAPOL handshake it can find, in the format hashcat wants (mode 22000). It tells you how many handshake pairs it wrote.
